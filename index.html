@@ -41,6 +41,10 @@
     font-weight:900;font-size:clamp(18px,5vw,26px);color:var(--gd);opacity:0;transition:.16s;
     text-shadow:0 0 16px rgba(255,225,77,.9)}
   #combo.on{opacity:1;transform:translateX(-50%) scale(1)}
+  #toast{position:fixed;left:50%;top:calc(var(--pad-t) + 46px);transform:translateX(-50%) translateY(-6px);
+    font-weight:900;font-size:clamp(12px,3.4vw,16px);letter-spacing:.16em;color:#fff;opacity:0;
+    transition:.14s;text-shadow:0 0 14px rgba(120,240,255,.95),0 0 30px rgba(34,232,255,.6)}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
   /* ---------- buttons ---------- */
   #mute{position:fixed;right:var(--pad-r);bottom:var(--pad-b);z-index:20;pointer-events:auto;
@@ -106,6 +110,7 @@
     <div class="stat right"><div class="k">Best</div><div class="v" id="best">0</div></div>
   </div>
   <div id="combo">x2</div>
+  <div id="toast">NEAR MISS</div>
 </div>
 
 <div id="title" class="layer">
@@ -431,6 +436,7 @@ const tipR = tipL.clone(); tipR.position.x = 0.82;
 ship.add(hull, hullEdges, core, shipGlow, flame, flameCore, tipL, tipR);
 ship.position.set(0, SHIP_Y, 0);
 ship.scale.setScalar(0.9);
+let shipScale = 0.9;
 scene.add(ship);
 
 /* explosion bits */
@@ -520,7 +526,7 @@ const el = id => document.getElementById(id);
 const ui = {score:el('score'), best:el('best'), bestTitle:el('bestTitle'), bestOver:el('bestOver'),
   title:el('title'), over:el('over'), hud:el('hud'), finalScore:el('finalScore'),
   newBest:el('newBest'), combo:el('combo'), flash:el('flash'), paused:el('paused'),
-  mute:el('mute'), topSpeed:el('topSpeed'), shields:[...document.querySelectorAll('.pip')]};
+  mute:el('mute'), topSpeed:el('topSpeed'), toast:el('toast'), shields:[...document.querySelectorAll('.pip')]};
 
 const LS_BEST = 'neondrift.best.v1', LS_MUTE = 'neondrift.mute.v1';
 let best = 0, muted = false;
@@ -575,6 +581,16 @@ function hit(){
   comboCount = 0; mult = 1; comboTimer = 0;
   updatePips();
   if (shields < 0) gameOver();
+}
+
+let toastTimer = 0;
+function nearMiss(){
+  const pts = 15 * mult;
+  score += pts;
+  Sfx.tone(900, 1500, 0.13, 'sine', 0.1);
+  ui.toast.textContent = 'NEAR MISS +' + pts;
+  ui.toast.classList.add('on');
+  toastTimer = 0.85;
 }
 
 function collect(p){
@@ -692,6 +708,8 @@ function resize(){
   canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
   camera.aspect = w / Math.max(1, h);
   baseFov = camera.aspect > 1.35 ? 60 : 76;
+  shipScale = camera.aspect > 1.35 ? 1.45 : 0.9;
+  ship.scale.setScalar(shipScale);
   camera.fov = baseFov;
   camera.updateProjectionMatrix();
 }
@@ -740,11 +758,16 @@ function frame(now){
     ship.position.x = nx;
     ship.rotation.z = THREE.MathUtils.clamp(-shipVX * 0.055, -0.6, 0.6);
     ship.rotation.y = THREE.MathUtils.clamp(-shipVX * 0.02, -0.25, 0.25);
+    if (toastTimer > 0){
+      toastTimer -= dt;
+      if (toastTimer <= 0) ui.toast.classList.remove('on');
+    }
     if (comboTimer > 0){
       comboTimer -= dt;
       if (comboTimer <= 0){ mult = 1; ui.combo.classList.remove('on'); }
     }
   } else if (state === 'title'){
+    for (let i = 0; i < gates.length; i++) gates[i].group.visible = false;
     ship.position.x = Math.sin(tNow * 0.85) * 2.05;
     ship.rotation.z = Math.cos(tNow * 0.85) * 0.3;
     ship.rotation.y = 0;
@@ -797,7 +820,11 @@ function frame(now){
     g.group.position.z = g.z;
     if (!g.passed && g.z > 0){
       g.passed = true;
-      if (live && (ship.position.x < g.gapL + 0.22 || ship.position.x > g.gapR - 0.22)) hit();
+      if (live){
+        const px = ship.position.x;
+        if (px < g.gapL + 0.22 || px > g.gapR - 0.22) hit();
+        else if (Math.min(px - g.gapL, g.gapR - px) < 0.62) nearMiss();
+      }
     }
     if (g.z > 1.2) g.group.visible = false;
     if (g.z > 7){
@@ -873,15 +900,6 @@ function frame(now){
   if (fpsT > 1){ fps = frames / fpsT; frames = 0; fpsT = 0; }
   if (!window.__NEON_READY){ window.__NEON_READY = true; window.__NEON_FPS = () => fps; }
 }
-
-/* debug hook (harmless, no network) */
-window.__nd = {
-  scene, ship, streaks, ground,
-  get state(){ return state; }, get shields(){ return shields; }, get score(){ return score; },
-  get x(){ return ship.position.x; }, get speed(){ return speed; },
-  kill(){ gameOver(); },
-  get gates(){ return gates.map(g => ({z:+g.z.toFixed(1), p:g.passed, gl:+g.gapL.toFixed(2), gr:+g.gapR.toFixed(2)})); }
-};
 
 /* boot */
 ui.best.textContent = best;
